@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 from todo.storage import TaskRepository
 from todo.task import (
@@ -24,6 +25,10 @@ _PRIORITY_ORDER: dict[str, int] = {"high": 0, "medium": 1, "low": 2}
 
 class TaskNotFoundError(TodoError):
     """Se produce cuando no existe una tarea con el ID indicado."""
+
+
+class TaskDuplicateError(TodoError):
+    """Se produce al intentar importar una tarea cuyo ID ya existe en el almacén."""
 
 
 class TaskService:
@@ -180,6 +185,26 @@ class TaskService:
             filtered,
             key=lambda task: _task_sort_key(task, sort_by),
         )
+
+    def export_tasks(self, path: str | Path) -> list[Task]:
+        """Exporta todas las tareas del almacén a un archivo JSON nuevo."""
+        tasks = self._storage.load()
+        self._storage.write_export(Path(path), tasks)
+        return tasks
+
+    def import_tasks(self, path: str | Path) -> list[Task]:
+        """Valida e importa tareas nuevas desde un archivo JSON al almacén."""
+        imported = self._storage.read_export(Path(path))
+        existing = self._storage.load()
+        existing_ids = {task.id for task in existing}
+        for task in imported:
+            if task.id in existing_ids:
+                raise TaskDuplicateError(
+                    f"La tarea con ID '{task.id}' ya existe en el almacén; "
+                    "no se importó ninguna tarea."
+                )
+        self._storage.save([*existing, *imported])
+        return imported
 
 
 def _task_sort_key(task: Task, sort_by: str) -> tuple[object, str]:

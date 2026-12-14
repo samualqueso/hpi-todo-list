@@ -174,8 +174,16 @@ def _dispatch(args: argparse.Namespace, service: TaskService) -> int:
             return 0
         print("\n\n".join(format_task(task) for task in tasks))
         return 0
+    if args.command == "export":
+        exported = service.export_tasks(args.path)
+        print(f"Tareas exportadas ({len(exported)}) a '{args.path}'.")
+        return 0
+    if args.command == "import":
+        imported = service.import_tasks(args.path)
+        print(f"Tareas importadas ({len(imported)}) desde '{args.path}'.")
+        return 0
     raise TodoError(
-        f"El comando '{args.command}' aún no está implementado en este paso."
+        f"El comando '{args.command}' no está reconocido."
     )
 
 
