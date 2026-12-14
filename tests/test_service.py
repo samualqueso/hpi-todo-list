@@ -4,7 +4,8 @@ from datetime import date
 from pathlib import Path
 import unittest
 
-from todo.service import TaskNotFoundError, TaskService
+from todo.service import TaskDuplicateError, TaskNotFoundError, TaskService
+from todo.storage import StorageError
 from todo.task import Task, TaskValidationError
 
 
@@ -14,6 +15,7 @@ class InMemoryStorage:
     def __init__(self, initial: list[Task] | None = None) -> None:
         self.tasks: list[Task] = list(initial or [])
         self.save_calls = 0
+        self.exports: dict[Path, list[Task]] = {}
 
     def load(self) -> list[Task]:
         return list(self.tasks)
@@ -23,10 +25,14 @@ class InMemoryStorage:
         self.save_calls += 1
 
     def read_export(self, path: Path) -> list[Task]:
-        return []
+        if path not in self.exports:
+            raise StorageError(f"El archivo '{path}' no existe.")
+        return list(self.exports[path])
 
     def write_export(self, path: Path, tasks: list[Task]) -> None:  # type: ignore[override]
-        pass
+        if path in self.exports:
+            raise StorageError(f"El archivo de destino '{path}' ya existe.")
+        self.exports[path] = list(tasks)
 
 
 class TestTaskService(unittest.TestCase):
@@ -182,6 +188,51 @@ class TestTaskService(unittest.TestCase):
             service.list_tasks(due_date="2026-02-30")
         with self.assertRaises(TaskValidationError):
             service.list_tasks(sort_by="title")
+
+    def test_export_and_import_preserve_existing_and_reject_duplicate_ids(self) -> None:
+        existing = Task.create(
+            title="Existente",
+            priority="low",
+            due_date="2026-12-15",
+        )
+        imported_new = Task(
+            id="00000000-0000-4000-8000-000000000010",
+            title="Importada",
+            description="Con ñ y tilde á",
+            priority="high",
+            due_date=date(2026, 12, 20),
+            status="completed",
+        )
+        repo = InMemoryStorage([existing])
+        service = TaskService(repo)
+
+        export_path = Path("copia.json")
+        exported = service.export_tasks(export_path)
+        self.assertEqual(exported, [existing])
+        self.assertEqual(repo.exports[export_path], [existing])
+
+        other_path = Path("nuevas.json")
+        repo.exports[other_path] = [imported_new]
+        imported = service.import_tasks(other_path)
+        self.assertEqual(imported, [imported_new])
+        self.assertEqual(repo.tasks, [existing, imported_new])
+
+        saves_before = repo.save_calls
+        dup_path = Path("duplicada.json")
+        another_new = Task(
+            id="00000000-0000-4000-8000-000000000011",
+            title="Otra nueva",
+            description="",
+            priority="medium",
+            due_date=date(2026, 12, 22),
+            status="pending",
+        )
+        repo.exports[dup_path] = [another_new, existing]
+        with self.assertRaises(TaskDuplicateError) as ctx:
+            service.import_tasks(dup_path)
+        self.assertIn(existing.id, str(ctx.exception))
+        self.assertEqual(repo.save_calls, saves_before)
+        self.assertEqual(repo.tasks, [existing, imported_new])
 
 
 if __name__ == "__main__":

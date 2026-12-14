@@ -513,5 +513,269 @@ class TestCliPaso3(unittest.TestCase):
             self.assertEqual(store.read_bytes(), corrupted)
 
 
+class TestCliPaso4(unittest.TestCase):
+    """Comprueba export e import, validación completa y protección de destinos."""
+
+    def test_export_missing_store_writes_empty_without_creating_store(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            custom_store = Path("datos") / "inexistente.json"
+            out_file = Path(tmp) / "vacia.json"
+            res = run_cli(
+                "--data-file",
+                str(custom_store),
+                "export",
+                "vacia.json",
+                cwd=tmp,
+            )
+            self.assertEqual(res.returncode, 0)
+            self.assertEqual(res.stderr, "")
+            self.assertFalse((Path(tmp) / "datos").exists())
+            self.assertFalse((Path(tmp) / "tasks.json").exists())
+            self.assertEqual(
+                json.loads(out_file.read_text(encoding="utf-8")),
+                {"tasks": []},
+            )
+
+    def test_export_protects_existing_destination_and_handles_corrupted_store(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "destino.json"
+            dest.write_text("no-sobrescribir", encoding="utf-8")
+
+            res_exists = run_cli("export", "destino.json", cwd=tmp)
+            self.assertNotEqual(res_exists.returncode, 0)
+            self.assertEqual(res_exists.stdout, "")
+            self.assertIn("destino.json", res_exists.stderr)
+            self.assertEqual(dest.read_text(encoding="utf-8"), "no-sobrescribir")
+
+            store = Path(tmp) / "tasks.json"
+            corrupted = b"{roto"
+            store.write_bytes(corrupted)
+            res_corrupted_existing = run_cli("export", "destino.json", cwd=tmp)
+            self.assertNotEqual(res_corrupted_existing.returncode, 0)
+            self.assertEqual(res_corrupted_existing.stdout, "")
+            self.assertIn("tasks.json", res_corrupted_existing.stderr)
+            self.assertEqual(dest.read_text(encoding="utf-8"), "no-sobrescribir")
+            self.assertEqual(store.read_bytes(), corrupted)
+
+            res_corrupted_new = run_cli("export", "nueva_copia.json", cwd=tmp)
+            self.assertNotEqual(res_corrupted_new.returncode, 0)
+            self.assertEqual(res_corrupted_new.stdout, "")
+            self.assertFalse((Path(tmp) / "nueva_copia.json").exists())
+
+    def test_export_utf8_and_import_into_empty_existing_and_empty_payload(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            res_1 = run_cli(
+                "--data-file",
+                "origen/tareas.json",
+                "add",
+                "--title",
+                "Diseño español",
+                "--description",
+                "Árbol y ñandú",
+                "--priority",
+                "high",
+                "--due-date",
+                "2026-12-20",
+                cwd=tmp,
+            )
+            self.assertEqual(res_1.returncode, 0)
+            id_1 = res_1.stdout.strip()
+            self.assertEqual(
+                run_cli(
+                    "--data-file",
+                    "origen/tareas.json",
+                    "complete",
+                    id_1,
+                    cwd=tmp,
+                ).returncode,
+                0,
+            )
+
+            res_2 = run_cli(
+                "--data-file",
+                "origen/tareas.json",
+                "add",
+                "--title",
+                "Repasar",
+                "--priority",
+                "low",
+                "--due-date",
+                "2026-12-22",
+                cwd=tmp,
+            )
+            self.assertEqual(res_2.returncode, 0)
+            id_2 = res_2.stdout.strip()
+
+            res_exp = run_cli(
+                "--data-file",
+                "origen/tareas.json",
+                "export",
+                "copia.json",
+                cwd=tmp,
+            )
+            self.assertEqual(res_exp.returncode, 0)
+            self.assertEqual(res_exp.stderr, "")
+
+            # Importar en almacén vacío creando directorios padre
+            res_imp_empty = run_cli(
+                "--data-file",
+                "destino/vacio.json",
+                "import",
+                "copia.json",
+                cwd=tmp,
+            )
+            self.assertEqual(res_imp_empty.returncode, 0)
+            self.assertEqual(res_imp_empty.stderr, "")
+            dest_tasks = json.loads(
+                (Path(tmp) / "destino" / "vacio.json").read_text(encoding="utf-8")
+            )["tasks"]
+            self.assertEqual(len(dest_tasks), 2)
+            self.assertEqual(dest_tasks[0]["id"], id_1)
+            self.assertEqual(dest_tasks[0]["description"], "Árbol y ñandú")
+            self.assertEqual(dest_tasks[0]["status"], "completed")
+            self.assertEqual(dest_tasks[1]["id"], id_2)
+            self.assertEqual(dest_tasks[1]["description"], "")
+            self.assertEqual(dest_tasks[1]["status"], "pending")
+
+            # Importar en almacén con tareas previas conserva todas
+            res_prev = run_cli(
+                "--data-file",
+                "con_previas.json",
+                "add",
+                "--title",
+                "Previa",
+                "--priority",
+                "medium",
+                "--due-date",
+                "2026-12-18",
+                cwd=tmp,
+            )
+            self.assertEqual(res_prev.returncode, 0)
+            id_prev = res_prev.stdout.strip()
+
+            res_imp_existing = run_cli(
+                "--data-file",
+                "con_previas.json",
+                "import",
+                "copia.json",
+                cwd=tmp,
+            )
+            self.assertEqual(res_imp_existing.returncode, 0)
+            merged = json.loads(
+                (Path(tmp) / "con_previas.json").read_text(encoding="utf-8")
+            )["tasks"]
+            self.assertEqual([t["id"] for t in merged], [id_prev, id_1, id_2])
+
+            # Importar {"tasks": []} es válido y conserva las tareas existentes
+            empty_export = Path(tmp) / "vacia_imp.json"
+            empty_export.write_text('{"tasks": []}', encoding="utf-8")
+            res_imp_zero = run_cli(
+                "--data-file",
+                "con_previas.json",
+                "import",
+                "vacia_imp.json",
+                cwd=tmp,
+            )
+            self.assertEqual(res_imp_zero.returncode, 0)
+            after_zero = json.loads(
+                (Path(tmp) / "con_previas.json").read_text(encoding="utf-8")
+            )["tasks"]
+            self.assertEqual([t["id"] for t in after_zero], [id_prev, id_1, id_2])
+
+    def test_import_rejects_invalid_sources_and_duplicates_atomically(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            res_init = run_cli(
+                "add",
+                "--title",
+                "Base",
+                "--priority",
+                "medium",
+                "--due-date",
+                "2026-12-20",
+                cwd=tmp,
+            )
+            self.assertEqual(res_init.returncode, 0)
+            base_id = res_init.stdout.strip()
+            store = Path(tmp) / "tasks.json"
+            before_bytes = store.read_bytes()
+
+            valid_row = {
+                "id": "00000000-0000-4000-8000-000000000099",
+                "title": "Válida",
+                "description": "",
+                "priority": "low",
+                "due_date": "2026-12-21",
+                "status": "pending",
+            }
+            dup_inner_id = "00000000-0000-4000-8000-000000000077"
+            valid_dup_row = {
+                "id": dup_inner_id,
+                "title": "Primera",
+                "description": "",
+                "priority": "low",
+                "due_date": "2026-12-21",
+                "status": "pending",
+            }
+            existing_dup_row = {
+                "id": base_id,
+                "title": "Colisión",
+                "description": "",
+                "priority": "high",
+                "due_date": "2026-12-22",
+                "status": "pending",
+            }
+
+            bad_files: list[tuple[str, bytes | None, str]] = [
+                ("no_existe.json", None, "no_existe.json"),
+                ("invalido.json", b"{no json", "invalido.json"),
+                ("no_utf8.json", b"\xff\xfe\xfd", "no_utf8.json"),
+                (
+                    "faltan_campos.json",
+                    json.dumps({"tasks": [{"id": valid_row["id"]}]}).encode("utf-8"),
+                    "faltan_campos.json",
+                ),
+                (
+                    "campo_extra.json",
+                    json.dumps(
+                        {"tasks": [{**valid_row, "extra": "x"}]}
+                    ).encode("utf-8"),
+                    "campo_extra.json",
+                ),
+                (
+                    "campo_nulo.json",
+                    json.dumps(
+                        {"tasks": [{**valid_row, "description": None}]}
+                    ).encode("utf-8"),
+                    "campo_nulo.json",
+                ),
+                (
+                    "dup_en_archivo.json",
+                    json.dumps(
+                        {"tasks": [valid_row, valid_dup_row, valid_dup_row]}
+                    ).encode("utf-8"),
+                    dup_inner_id,
+                ),
+                (
+                    "dup_en_almacen.json",
+                    json.dumps(
+                        {"tasks": [valid_row, existing_dup_row]}
+                    ).encode("utf-8"),
+                    base_id,
+                ),
+            ]
+
+            for filename, content, expected_stderr in bad_files:
+                with self.subTest(filename=filename):
+                    if content is not None:
+                        (Path(tmp) / filename).write_bytes(content)
+                    res = run_cli("import", filename, cwd=tmp)
+                    self.assertNotEqual(res.returncode, 0)
+                    self.assertEqual(res.stdout, "")
+                    self.assertIn(expected_stderr, res.stderr)
+                    self.assertEqual(store.read_bytes(), before_bytes)
+
+
 if __name__ == "__main__":
     unittest.main()
