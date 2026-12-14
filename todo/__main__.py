@@ -3,20 +3,17 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import sys
 from typing import Sequence
 
+from todo.service import TaskService
+from todo.storage import JsonTaskStorage
 from todo.task import (
-    Task,
-    TaskValidationError,
     TodoError,
     VALID_PRIORITIES,
     VALID_STATUSES,
-    validate_description,
     validate_due_date,
-    validate_id,
-    validate_priority,
-    validate_title,
 )
 
 SORT_FIELDS: tuple[str, ...] = ("status", "priority", "due-date")
@@ -128,51 +125,45 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _validate_command_inputs(args: argparse.Namespace) -> None:
-    """Valida los argumentos de entrada antes de delegar en el servicio."""
+def _dispatch(args: argparse.Namespace, service: TaskService) -> int:
+    """Ejecuta el subcomando indicado usando el servicio de tareas."""
     if args.command == "add":
-        Task.create(
+        task = service.add_task(
             title=args.title,
             description=args.description,
             priority=args.priority,
             due_date=args.due_date,
         )
-    elif args.command == "edit":
-        validate_id(args.id)
-        if (
-            args.title is None
-            and args.description is None
-            and args.priority is None
-            and args.due_date is None
-        ):
-            raise TaskValidationError(
-                "El comando 'edit' requiere al menos una opción de modificación "
-                "(--title, --description, --priority o --due-date)."
-            )
-        if args.title is not None:
-            validate_title(args.title)
-        if args.description is not None:
-            validate_description(args.description)
-        if args.priority is not None:
-            validate_priority(args.priority)
-        if args.due_date is not None:
-            validate_due_date(args.due_date)
-    elif args.command == "complete":
-        validate_id(args.id)
-    elif args.command == "list":
-        if args.due_date is not None:
-            validate_due_date(args.due_date)
+        print(task.id)
+        return 0
+    if args.command == "edit":
+        task = service.edit_task(
+            args.id,
+            title=args.title,
+            description=args.description,
+            priority=args.priority,
+            due_date=args.due_date,
+        )
+        print(f"Tarea actualizada: {task.id}")
+        return 0
+    if args.command == "complete":
+        task = service.complete_task(args.id)
+        print(f"Tarea completada: {task.id}")
+        return 0
+    if args.command == "list" and args.due_date is not None:
+        validate_due_date(args.due_date)
+    raise TodoError(
+        f"El comando '{args.command}' aún no está implementado en este paso."
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Ejecuta la CLI y devuelve el código de salida apropiado."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    service = TaskService(JsonTaskStorage(Path(args.data_file)))
     try:
-        _validate_command_inputs(args)
-        raise TodoError(
-            f"El comando '{args.command}' aún no está conectado al almacenamiento."
-        )
+        return _dispatch(args, service)
     except TodoError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
