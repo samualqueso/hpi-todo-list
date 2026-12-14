@@ -777,5 +777,80 @@ class TestCliPaso4(unittest.TestCase):
                     self.assertEqual(store.read_bytes(), before_bytes)
 
 
+class TestCliSearchV110(unittest.TestCase):
+    """Comprueba el filtro --search en list añadido tras v1.0.0."""
+
+    def test_list_search_filters_title_description_combines_and_validates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            res_1 = run_cli(
+                "add",
+                "--title",
+                "Entregar HPI",
+                "--description",
+                "Informe crítico",
+                "--priority",
+                "high",
+                "--due-date",
+                "2026-12-20",
+                cwd=tmp,
+            )
+            self.assertEqual(res_1.returncode, 0)
+            id_1 = res_1.stdout.strip()
+
+            res_2 = run_cli(
+                "add",
+                "--title",
+                "Presentación",
+                "--description",
+                "Preparar demo HPI",
+                "--priority",
+                "medium",
+                "--due-date",
+                "2026-12-21",
+                cwd=tmp,
+            )
+            self.assertEqual(res_2.returncode, 0)
+            id_2 = res_2.stdout.strip()
+            self.assertEqual(run_cli("complete", id_2, cwd=tmp).returncode, 0)
+
+            res_3 = run_cli(
+                "add",
+                "--title",
+                "Comprar pan",
+                "--priority",
+                "low",
+                "--due-date",
+                "2026-12-19",
+                cwd=tmp,
+            )
+            self.assertEqual(res_3.returncode, 0)
+            id_3 = res_3.stdout.strip()
+
+            res_all_hpi = run_cli("list", "--search", "hpi", cwd=tmp)
+            self.assertEqual(res_all_hpi.returncode, 0)
+            self.assertEqual(res_all_hpi.stderr, "")
+            self.assertIn(id_1, res_all_hpi.stdout)
+            self.assertIn(id_2, res_all_hpi.stdout)
+            self.assertNotIn(id_3, res_all_hpi.stdout)
+
+            res_pending_hpi = run_cli(
+                "list", "--search", "CRÍTICO", "--status", "pending", cwd=tmp
+            )
+            self.assertEqual(res_pending_hpi.returncode, 0)
+            self.assertIn(id_1, res_pending_hpi.stdout)
+            self.assertNotIn(id_2, res_pending_hpi.stdout)
+
+            res_none = run_cli("list", "--search", "inexistente", cwd=tmp)
+            self.assertEqual(res_none.returncode, 0)
+            self.assertIn("no hay tareas", res_none.stdout.lower())
+
+            for bad_search in ("", "   "):
+                with self.subTest(bad_search=bad_search):
+                    res_bad = run_cli("list", "--search", bad_search, cwd=tmp)
+                    self.assertNotEqual(res_bad.returncode, 0)
+                    self.assertEqual(res_bad.stdout, "")
+                    self.assertIn("--search", res_bad.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
