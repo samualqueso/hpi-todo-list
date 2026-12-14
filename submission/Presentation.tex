@@ -1,0 +1,102 @@
+% Compile with Tectonic, XeLaTeX or pdfLaTeX. All eight slides are editable.
+\documentclass[12pt]{article}
+\usepackage[paperwidth=320mm,paperheight=180mm,hmargin=18mm,vmargin=13mm]{geometry}
+\usepackage{xcolor}
+\definecolor{ink}{HTML}{103731}
+\definecolor{green}{HTML}{08604B}
+\definecolor{lime}{HTML}{D6F68C}
+\definecolor{paper}{HTML}{F7F9F1}
+\renewcommand{\familydefault}{\sfdefault}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\newcommand{\team}{Javier Quesada, Samuel Quesada, Daniel D\'iaz, Norberto Cabrillo, Pedro Galindo}
+\newcommand{\regular}{\fontsize{19}{24}\selectfont}
+\newcommand{\light}{\pagecolor{paper}\color{ink}\colorlet{accent}{green}}
+\newcommand{\dark}{\pagecolor{ink}\color{white}\colorlet{accent}{lime}}
+\newcommand{\heading}[2]{\regular{\color{accent}\large\bfseries #1\hfill HPI \quad / \quad UNIT 3}\par\vspace{9mm}{\fontsize{32}{37}\selectfont\bfseries #2\par}\vspace{8mm}}
+\newcommand{\row}[2]{\par\noindent\begin{minipage}[t]{.29\linewidth}\color{accent}\bfseries #1\end{minipage}\hfill\begin{minipage}[t]{.68\linewidth}#2\end{minipage}\par\vspace{6mm}}
+\newcommand{\source}[1]{\vfill{\color{accent}\normalsize\hrule\vspace{3mm}#1\hfill\thepage\par}}
+\begin{document}
+\dark
+{\Large\color{lime}\bfseries HPI \quad / \quad UNIT 3 \hfill AGENTS PRACTICE}\par
+\vfill
+{\fontsize{54}{62}\selectfont\bfseries Our to-do list\par}
+\vspace{6mm}
+{\regular We asked Antigravity to build a task manager.\\Then we checked whether it kept our data safe.\par}
+\vfill
+{\large\team\par}\vspace{4mm}
+{\color{lime}\large Python 3.13 \quad / \quad Docker \quad / \quad Version 1.1.0}
+\newpage
+\dark
+\heading{APP DEMO}{Can we find a finished task?}
+We added a task, marked it as done and searched for it.\par\vspace{9mm}
+\begin{minipage}[t]{.44\linewidth}
+{\bfseries\color{lime}Local terminal output}\par\vspace{5mm}
+{\ttfamily title: Submit HPI\\priority: high\\due\_date: 2026-12-20\\\color{lime}status: completed\par}
+\end{minipage}\hfill
+\begin{minipage}[t]{.51\linewidth}
+{\bfseries\color{lime}What about Docker?}\par\vspace{5mm}
+We ran the app in three containers. All used the same volume, a space where Docker keeps files outside the container.\par\vspace{4mm}
+The third container found the finished task after we removed the first two.
+\end{minipage}
+\source{Selected local output and separate Docker test with /data/tasks.json}
+\newpage
+\light
+\heading{APP DESIGN}{Each part has one job}
+\row{Terminal}{Reads a command, such as adding a task.}
+\row{Service}{Decides what to do with the request.}
+\row{Task model}{Checks the details. For example, it rejects 30 February.}
+\row{Storage}{Saves tasks to a file and reads them back.}
+{\color{accent}\bfseries Why use a Repository?}\par
+The service uses the same methods to save and load tasks. We can use a file in the app and a list in memory during tests.
+\source{Single responsibility and dependency inversion in TaskService and TaskRepository}
+\newpage
+\light
+\heading{WORKING WITH ANTIGRAVITY}{One question changed our plan}
+\row{We asked}{Find unclear rules and wait for our approval.}
+\row{The agent noticed}{The plan does not say what to do if the export file already exists.}
+\row{We decided}{Keep the old file safe. Explain how to test this.}
+\row{What happened next}{The agent updated the plan and the rules. We approved the first coding step.}
+\source{Translated summary of our chat with Antigravity CLI 1.5.30 using Gemini 4 Hydrogen (High)}
+\newpage
+\dark
+\heading{GITFLOW}{How we added search}
+We set up Git after the first code was written. We should have started earlier.\par\vspace{7mm}
+\row{Version 1.0}{38 tests passed in Docker. We wanted to find tasks by typing a word.}
+\row{New feature}{We added search on \texttt{feature/list-search}, then merged it into \texttt{develop}.}
+\row{Version 1.1}{We released the change on \texttt{main}. All 40 Docker tests passed.}
+{\color{accent}\bfseries Why did we skip a hotfix?} Search was a new feature. A hotfix is for an urgent repair to a released version.
+\source{Git history \quad 1cc55ab \quad / \quad d5f191b \quad / \quad 0888536 \quad / \quad c586b81}
+\newpage
+\light
+\heading{CODE REVIEW}{What would we keep or simplify?}
+\row{Clear names}{The name \texttt{complete\_task} tells us exactly what the function does.}
+\row{Keep it simple\\(KISS)}{Six short checks handle six commands. Each one is easy to follow. We would keep them.}
+\row{Avoid repetition\\(DRY)}{When we edit a task, the service checks the priority. The task model checks it again. We would keep one check in the model.}
+{\color{accent}\bfseries How would we test this?} Try an invalid priority and check that the original task stays the same.
+\source{HPI Unit 3 \quad / \quad Clean Code \quad / \quad todo/service.py and todo/task.py}
+\newpage
+\light
+\heading{TESTING AND EVIDENCE}{What went wrong?}
+\begin{minipage}[t]{.46\linewidth}
+{\bfseries\color{green}Windows test results}\par\vspace{5mm}
+The app and the tests used different ways of reading text.\par\vspace{5mm}
+{\ttfamily Before \quad 22 errors\\After \qquad 40 passed}\par\vspace{5mm}
+We used UTF-8 for both in that session. All 40 tests also passed in Docker.
+\end{minipage}\hfill
+\begin{minipage}[t]{.48\linewidth}
+{\bfseries\color{green}Our export rule failed}\par\vspace{5mm}
+The app checked the file name. A test file appeared just before the app saved the copy.\par\vspace{5mm}
+{\bfseries The copy replaced the test file.}\par\vspace{5mm}
+We still need to make the check and the save happen in one step.
+\end{minipage}
+\source{Windows test output, Docker test output and a separate controlled export test}
+\newpage
+\dark
+\heading{CONCLUSION}{What we would change next time}
+\row{Set up Git first}{Save the agreed plan and create the right branch before asking the agent to code.}
+\row{Test in both places}{Run the same tests in a fresh Windows session and in Docker.}
+\row{Protect existing files}{Add a test for a file appearing just before export saves the copy. Check that the original file survives.}
+{\bfseries\color{lime}All 40 tests passed in Docker. A separate check found the export problem.}
+\source{Questions}
+\end{document}

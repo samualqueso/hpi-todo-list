@@ -1,0 +1,95 @@
+% Standalone document. Compile with Tectonic, XeLaTeX or pdfLaTeX.
+\documentclass[12pt,a4paper]{article}
+\usepackage[margin=23mm]{geometry}
+\usepackage{xcolor}
+\definecolor{ink}{HTML}{123733}
+\definecolor{green}{HTML}{09624D}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\pagestyle{empty}
+\raggedright
+\newcommand{\team}{Javier Quesada, Samuel Quesada, Daniel D\'iaz, Norberto Cabrillo, Pedro Galindo}
+\newcommand{\head}[1]{{\sffamily\bfseries\color{green}\small HPI \quad / \quad UNIT 3 \hfill AGENTS PRACTICE \quad / \quad v1.1.0\par}\vspace{4mm}{\sffamily\bfseries\LARGE #1\par}\vspace{2mm}}
+\newcommand{\sub}[1]{\par\vspace{2mm}{\color{green}\sffamily\large\bfseries #1\par}}
+\newcommand{\foot}[1]{\vfill\hrule\vspace{2mm}{\small\sffamily #1\hfill\thepage\par}}
+\begin{document}
+\color{ink}
+\head{To-do list: a critical review}
+{\sffamily\small\team\par}
+\sub{What we asked the agent to build}
+A student should be able to manage tasks from a terminal and keep them between sessions. We chose Python 3.13 and a local JSON file. We assessed the command-line application at commit \texttt{c586b81}. The later web and desktop interfaces are outside this release.
+
+Antigravity CLI 1.5.30 with Gemini 4 Hydrogen (High) implemented the application, tests, README and Dockerfile. We used Windows, PowerShell, Python 3.13.1 and Docker Desktop. Codex helped repeat the checks, inspect the code and prepare the report and slides.
+\sub{What the application actually did}
+\textbf{R01--R03. Create, edit and complete.} The tests cover required fields, partial edits and repeated completion. A local check created a task called Submit HPI, marked it as done and found it again. The output showed the expected title, high priority and completed status.
+
+\textbf{R04. Find and sort.} The tests cover filters for date, priority and status. Version 1.1 added a text search across the title and description. In a separate Docker run, searching for lowercase \texttt{hpi} together with \texttt{completed} returned the task Entregar HPI.
+
+\textbf{R05. Keep data.} We used three short-lived containers to create, complete and find a task. They shared a named volume mounted at \texttt{/data}. The file \texttt{/data/tasks.json} survived each container's removal. The last query returned the same task ID and the new status.
+
+\textbf{R06--R07. Exchange data and report errors.} Export returned exit code 0. A second export to the same file returned 1 and identified the existing path. Importing the copy into an empty store kept the original ID. A separate timing test exposed a case where export could still overwrite a file.
+\sub{What the test counts tell us}
+Antigravity recorded 38 passing tests for version 1.0 and 40 for version 1.1. The repeat run in Docker also passed all 40. Repeating the same suite on Windows exposed a problem with how the tests read text.
+\foot{Sources: requirements.md, README.md and both release records in evidence/}
+\newpage
+\head{What failed and how we checked it}
+\sub{1. Windows and the tests used different text formats}
+\textbf{Expected.} The same test command should work in a clean Windows session and inside Docker. The tests launch the app and check its output.
+
+\textbf{Observed.} On Windows, 22 tests raised errors. The test runner tried to read redirected output as UTF-8. The child process used Windows-1252. Some accented characters caused a \texttt{UnicodeDecodeError} before the tests could compare the answers.
+\begin{center}
+\begin{tabular*}{.96\linewidth}{@{\extracolsep{\fill}}lrr}
+\hline
+\textbf{Repeat run} & \textbf{Time} & \textbf{Result}\\ \hline
+Windows, original settings & 30.531 s & 22 errors\\
+Windows, UTF-8 output & 32.696 s & 40 passed\\
+Docker, version 1.1.0 & 45.211 s & 40 passed\\ \hline
+\end{tabular*}
+\end{center}
+\textbf{What worked.} We set \texttt{PYTHONIOENCODING=utf-8} for that session and repeated the same command. All tests passed. The setting was temporary. We would set the child process encoding explicitly in the test helper and repeat the run in a fresh session with accented text.
+\sub{2. Export could overwrite a file}
+\textbf{Expected.} R06 requires export to leave an existing file untouched. Our normal second export met this rule. We then asked what would happen if another program created the file while the app was saving.
+
+\textbf{Observed.} In a temporary directory, a test wrapper created the target just before the real \texttt{os.replace} call. The export replaced that file. In \texttt{todo/storage.py}, the last check for an existing path and the final write are separate actions. Another file can appear between them.
+
+\textbf{Proposed correction.} Keep replacement for normal updates to the task store. For exports, use a single operation that fails if the destination exists. Repeat the same test and require an error, unchanged original bytes and no leftover temporary file. This fix is still pending.
+\sub{3. An ID could have the wrong version}
+The specification requires UUID version 4. In a separate test, \texttt{complete} accepted a version 1 ID and changed the task. The validator checks the format but omits the version. We would check both and test that a rejected ID leaves the stored task unchanged.
+\foot{Sources: tests/test\_cli.py, todo/storage.py, todo/task.py and the repeat runs}
+\newpage
+\head{Design and code quality}
+\sub{How the plan appears in the code}
+The terminal reads a command and passes it to \texttt{TaskService}. The \texttt{Task} model checks fields such as the due date. \texttt{JsonTaskStorage} reads and writes JSON. This division follows the single responsibility principle. For example, changing a message on screen should only involve the terminal.
+
+One part of the service still mentions terminal options such as \texttt{--search} in error messages. This would make another interface display command-line instructions. We would let the service identify the invalid field and let the terminal choose the wording.
+\sub{Why we used a Repository}
+The service needs a way to read and save tasks. Its constructor accepts an object that follows the \texttt{TaskRepository} contract. The terminal supplies \texttt{JsonTaskStorage}. The service tests supply \texttt{InMemoryStorage} and exercise the same operations using a list. This is how the Repository pattern supports dependency inversion in our application.
+
+Calling JSON functions directly would take less code at first. The contract is useful here because the service can run with either storage option. The memory tests have limits. Only file-based checks can show whether a failed write preserves the original file.
+\sub{What we would keep}
+The names \texttt{complete\_task} and \texttt{validate\_due\_date} explain the action. The terminal has six short branches, one for each command. Each handles different arguments and returns a result. Keeping these branches follows the KISS principle. A separate class for each command would add little value at this scale.
+
+For sorting, a small table gives each priority a fixed rank. The task ID breaks ties. This makes the order easy to read and test.
+\sub{What we would simplify}
+When editing a task, \texttt{edit\_task} checks the priority. Creating the updated task then runs the same check again. The rule is already shared, but the code repeats the work. Editing and completing also copy several fields by hand.
+
+We would use \texttt{dataclasses.replace} to copy the task with only the requested changes and let the model validate it once. To check this change, we would clear the description of a completed task and verify that the ID and status stay the same. We would also try an invalid priority and verify that the file stays intact.
+\foot{Sources: implementation-plan.md, todo/service.py and tests/test\_service.py}
+\newpage
+\head{How we worked with the agent}
+\sub{A decision that changed the requirements}
+We asked the agent to read the requirements and plan, identify unclear rules and wait for approval. It pointed out that export had no clear rule for an existing file. We asked it to protect the file and explain how to test the rule. The agent updated both documents. We approved the first step in the chat. The documents still say approval is pending, so their headings do not reflect that decision.
+
+The agent reported 13 passing tests after step one. For step two we asked it to work on a separate branch, run the tests and wait for review. It reported 26 passing tests and paused before merging. The history confirms the merges. The available records do not establish that a person reviewed every later merge.
+\sub{What the Git history shows}
+\textbf{Starting late.} The agent had already written the first part when we initialised Git. We saved the requirements and plan on \texttt{main} in \texttt{090eb6a}, created \texttt{develop}, committed the code on \texttt{feature/paso-1} in \texttt{c1f10c8} and merged it in \texttt{c024fa4}. The first commit records the inputs, but it cannot prove when coding began.
+
+\textbf{First release.} The remaining steps used feature branches and merged into \texttt{develop}. The first release on \texttt{main} was tagged \texttt{v1.0.0} at \texttt{1cc55ab}. The agent recorded 38 passing tests in Docker.
+
+\textbf{Later change.} Antigravity added text search to R04 on \texttt{feature/list-search} in \texttt{d5f191b}. It merged the branch into \texttt{develop} at \texttt{0888536} and released \texttt{v1.1.0} on \texttt{main} at \texttt{c586b81}. The change added two tests. Search was a new feature. A hotfix would be appropriate for an urgent repair to a released version. The export issue surfaced during the final checks and remains open.
+\sub{What we would change next time}
+The agent initially lacked permission to write some Git files and access Docker. We authorised specific commands and started Docker Desktop. The recorded Git interventions were operational. The released application code came from Antigravity.
+
+Next time we would create the branches before coding, record each review before merging and ask the agent to test the same command in clean environments. We would include the export timing case in the acceptance checks.
+\foot{Sources: Git history, release tags, Antigravity session and evidence/v1.1.0-cambio-posterior.md}
+\end{document}

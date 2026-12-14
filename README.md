@@ -1,58 +1,50 @@
-# To-do list CLI (HPI)
+# HPI Unit 3 · To-do list
 
-Aplicación de gestión de tareas en línea de comandos implementada con Python 3.13 y su biblioteca estándar.
+Javier Quesada, Samuel Quesada, Daniel Díaz, Norberto Cabrillo and Pedro Galindo
 
-## Estructura del proyecto
+A Python command-line app for creating, editing, completing and finding tasks. Tasks are stored in JSON and can be imported and exported.
 
-- `todo/`: paquete de la aplicación (`task.py`, `storage.py`, `service.py`, `__main__.py`).
-- `tests/`: batería de pruebas unitarias y de extremo a extremo con `unittest`.
-- `requirements.md`: requisitos funcionales, reglas de validación y ejemplos de aceptación.
-- `implementation-plan.md`: diseño técnico y secuencia de verificación.
-- `Dockerfile` y `.dockerignore`: empaquetado y ejecución aislada en contenedor.
+## Submission
 
-## Uso en local (Python 3.13)
+- [Critical report (PDF)](submission/Report.pdf) · [LaTeX source](submission/Report.tex)
+- [Presentation (PDF)](submission/Presentation.pdf) · [Editable LaTeX slides](submission/Presentation.tex)
+- [Requirements](requirements.md) · [Implementation plan](implementation-plan.md)
+- [Application](todo/) · [Tests](tests/) · [Dockerfile](Dockerfile) · [Evidence](evidence/)
 
-El punto de entrada es `python -m todo`. La opción `--data-file RUTA` (por defecto `tasks.json`) debe indicarse **antes** del subcomando:
+The assessed release is [v1.1.0](https://github.com/samualqueso/hpi-todo-list/tree/v1.1.0) at `c586b81`. The final documentation commit adds the submission files and verification notes. The original development records are in Spanish. To compile the documents, run `tectonic Report.tex` and `tectonic Presentation.tex` from the submission folder.
+
+## Get the project
 
 ```powershell
+git clone https://github.com/samualqueso/hpi-todo-list.git
+Set-Location hpi-todo-list
+git log --all --graph --oneline --decorate
+git diff --stat v1.0.0..v1.1.0
+```
+
+## Run the application and tests
+
+Use Python 3.13 from the project root. The first line sets the output encoding for this PowerShell session.
+
+```powershell
+$env:PYTHONIOENCODING = 'utf-8'
 python -m todo --help
-python -m todo add --title "Entregar HPI" --priority high --due-date 2026-12-20
-python -m todo edit ID --priority medium
-python -m todo complete ID
-python -m todo list --status pending --priority medium --due-date 2026-12-20 --sort priority
-python -m todo list --search "HPI" --status pending
-python -m todo --data-file datos/tareas.json export copia.json
-python -m todo --data-file datos/tareas-nuevas.json import copia.json
-```
-
-### Ejecutar las pruebas en local
-
-```powershell
 python -m unittest discover -s tests -v
-```
-
-## Uso y pruebas con Docker
-
-### Construir la imagen
-
-```powershell
 docker build -t hpi-todo .
-```
-
-### Comprobar la ayuda y ejecutar las pruebas en contenedor
-
-```powershell
 docker run --rm hpi-todo --help
 docker run --rm --entrypoint python hpi-todo -m unittest discover -s tests -v
 ```
 
-### Ejecutar la aplicación con volumen persistente
+## Repeat the storage check in Docker
+
+The following example uses a new named volume. Each run removes its container when it finishes. All three containers use the same file on that volume.
 
 ```powershell
-docker volume create hpi-todo-data
-docker run --rm -v hpi-todo-data:/data hpi-todo --data-file /data/tasks.json add --title "Entregar HPI" --priority high --due-date 2026-12-20
-docker run --rm -v hpi-todo-data:/data hpi-todo --data-file /data/tasks.json complete ID
-docker run --rm -v hpi-todo-data:/data hpi-todo --data-file /data/tasks.json list --status completed
+$volume = 'hpi-demo-' + [guid]::NewGuid().ToString('N')
+docker volume create $volume
+$id = (docker run --rm -v "${volume}:/data" hpi-todo --data-file /data/tasks.json add --title 'Entregar HPI' --priority high --due-date 2026-12-20).Trim()
+docker run --rm -v "${volume}:/data" hpi-todo --data-file /data/tasks.json complete $id
+docker run --rm -v "${volume}:/data" hpi-todo --data-file /data/tasks.json list --search hpi --status completed
 ```
 
-Sustituye `ID` por el UUID impreso en `stdout` por el comando `add`.
+The last command should return the same task ID with status completed. In the original volume check the ID was c2b71e26-5b0a-4f68-b1f1-e3e8ad60df06. A new run generates a new ID.
