@@ -100,6 +100,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Filtrar por fecha exacta (YYYY-MM-DD).",
     )
     list_parser.add_argument(
+        "--search",
+        default=None,
+        help="Filtrar por texto en título o descripción (sin distinguir mayúsculas).",
+    )
+    list_parser.add_argument(
         "--sort",
         default="due-date",
         choices=SORT_FIELDS,
@@ -167,6 +172,7 @@ def _dispatch(args: argparse.Namespace, service: TaskService) -> int:
             status=args.status,
             priority=args.priority,
             due_date=args.due_date,
+            search=args.search,
             sort_by=args.sort,
         )
         if not tasks:

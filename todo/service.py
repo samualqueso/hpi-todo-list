@@ -156,6 +156,7 @@ class TaskService:
         status: str | None = None,
         priority: str | None = None,
         due_date: str | date | None = None,
+        search: str | None = None,
         sort_by: str = "due-date",
     ) -> list[Task]:
         """Devuelve las tareas filtradas y ordenadas según el criterio indicado."""
@@ -166,6 +167,14 @@ class TaskService:
         validated_due_date = (
             validate_due_date(due_date) if due_date is not None else None
         )
+        validated_search: str | None = None
+        if search is not None:
+            if not isinstance(search, str) or not search.strip():
+                raise TaskValidationError(
+                    "Filtro '--search' inválido: debe contener al menos un carácter "
+                    "distinto de espacio."
+                )
+            validated_search = search.strip().casefold()
         if sort_by not in SORT_FIELDS:
             raise TaskValidationError(
                 f"Criterio de ordenación '--sort' inválido: {sort_by!r}. "
@@ -179,6 +188,11 @@ class TaskService:
             if (validated_status is None or task.status == validated_status)
             and (validated_priority is None or task.priority == validated_priority)
             and (validated_due_date is None or task.due_date == validated_due_date)
+            and (
+                validated_search is None
+                or validated_search in task.title.casefold()
+                or validated_search in task.description.casefold()
+            )
         ]
 
         return sorted(
