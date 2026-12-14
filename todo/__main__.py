@@ -7,16 +7,14 @@ from pathlib import Path
 import sys
 from typing import Sequence
 
-from todo.service import TaskService
+from todo.service import SORT_FIELDS, TaskService
 from todo.storage import JsonTaskStorage
 from todo.task import (
+    Task,
     TodoError,
     VALID_PRIORITIES,
     VALID_STATUSES,
-    validate_due_date,
 )
-
-SORT_FIELDS: tuple[str, ...] = ("status", "priority", "due-date")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -125,6 +123,20 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def format_task(task: Task) -> str:
+    """Formatea una tarea mostrando sus seis campos de forma legible."""
+    return "\n".join(
+        [
+            f"id: {task.id}",
+            f"title: {task.title}",
+            f"description: {task.description}",
+            f"priority: {task.priority}",
+            f"due_date: {task.due_date.isoformat()}",
+            f"status: {task.status}",
+        ]
+    )
+
+
 def _dispatch(args: argparse.Namespace, service: TaskService) -> int:
     """Ejecuta el subcomando indicado usando el servicio de tareas."""
     if args.command == "add":
@@ -150,8 +162,18 @@ def _dispatch(args: argparse.Namespace, service: TaskService) -> int:
         task = service.complete_task(args.id)
         print(f"Tarea completada: {task.id}")
         return 0
-    if args.command == "list" and args.due_date is not None:
-        validate_due_date(args.due_date)
+    if args.command == "list":
+        tasks = service.list_tasks(
+            status=args.status,
+            priority=args.priority,
+            due_date=args.due_date,
+            sort_by=args.sort,
+        )
+        if not tasks:
+            print("No hay tareas.")
+            return 0
+        print("\n\n".join(format_task(task) for task in tasks))
+        return 0
     raise TodoError(
         f"El comando '{args.command}' aún no está implementado en este paso."
     )

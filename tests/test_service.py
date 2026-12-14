@@ -103,6 +103,86 @@ class TestTaskService(unittest.TestCase):
             service.complete_task(missing_id)
         self.assertIn(missing_id, str(ctx.exception))
 
+    def test_list_tasks_filters_and_sorts_with_id_tiebreaker(self) -> None:
+        id_a = "00000000-0000-4000-8000-00000000000a"
+        id_b = "00000000-0000-4000-8000-00000000000b"
+        id_c = "00000000-0000-4000-8000-00000000000c"
+        id_d = "00000000-0000-4000-8000-00000000000d"
+        tasks = [
+            Task(
+                id=id_d,
+                title="Completada",
+                description="",
+                priority="high",
+                due_date=date(2026, 12, 10),
+                status="completed",
+            ),
+            Task(
+                id=id_c,
+                title="Media empate",
+                description="Segunda en id",
+                priority="medium",
+                due_date=date(2026, 12, 20),
+                status="pending",
+            ),
+            Task(
+                id=id_b,
+                title="Media primera",
+                description="Primera en id",
+                priority="medium",
+                due_date=date(2026, 12, 20),
+                status="pending",
+            ),
+            Task(
+                id=id_a,
+                title="Alta tardía",
+                description="",
+                priority="high",
+                due_date=date(2026, 12, 25),
+                status="pending",
+            ),
+        ]
+        service = TaskService(InMemoryStorage(tasks))
+
+        self.assertEqual(
+            [t.id for t in service.list_tasks()],
+            [id_d, id_b, id_c, id_a],
+        )
+        self.assertEqual(
+            [t.id for t in service.list_tasks(sort_by="priority")],
+            [id_a, id_d, id_b, id_c],
+        )
+        self.assertEqual(
+            [t.id for t in service.list_tasks(sort_by="status")],
+            [id_a, id_b, id_c, id_d],
+        )
+        self.assertEqual(
+            [t.id for t in service.list_tasks(status="pending", sort_by="priority")],
+            [id_a, id_b, id_c],
+        )
+        self.assertEqual(
+            [
+                t.id
+                for t in service.list_tasks(
+                    status="pending",
+                    priority="medium",
+                    due_date="2026-12-20",
+                )
+            ],
+            [id_b, id_c],
+        )
+
+    def test_list_tasks_rejects_invalid_filter_or_sort(self) -> None:
+        service = TaskService(InMemoryStorage())
+        with self.assertRaises(TaskValidationError):
+            service.list_tasks(status="done")
+        with self.assertRaises(TaskValidationError):
+            service.list_tasks(priority="urgent")
+        with self.assertRaises(TaskValidationError):
+            service.list_tasks(due_date="2026-02-30")
+        with self.assertRaises(TaskValidationError):
+            service.list_tasks(sort_by="title")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from todo.storage import TaskRepository
 from todo.task import (
     Task,
@@ -11,8 +13,13 @@ from todo.task import (
     validate_due_date,
     validate_id,
     validate_priority,
+    validate_status,
     validate_title,
 )
+
+SORT_FIELDS: tuple[str, ...] = ("status", "priority", "due-date")
+_STATUS_ORDER: dict[str, int] = {"pending": 0, "completed": 1}
+_PRIORITY_ORDER: dict[str, int] = {"high": 0, "medium": 1, "low": 2}
 
 
 class TaskNotFoundError(TodoError):
@@ -137,3 +144,48 @@ class TaskService:
         tasks[index] = completed
         self._storage.save(tasks)
         return completed
+
+    def list_tasks(
+        self,
+        *,
+        status: str | None = None,
+        priority: str | None = None,
+        due_date: str | date | None = None,
+        sort_by: str = "due-date",
+    ) -> list[Task]:
+        """Devuelve las tareas filtradas y ordenadas según el criterio indicado."""
+        validated_status = validate_status(status) if status is not None else None
+        validated_priority = (
+            validate_priority(priority) if priority is not None else None
+        )
+        validated_due_date = (
+            validate_due_date(due_date) if due_date is not None else None
+        )
+        if sort_by not in SORT_FIELDS:
+            raise TaskValidationError(
+                f"Criterio de ordenación '--sort' inválido: {sort_by!r}. "
+                f"Valores permitidos: {', '.join(SORT_FIELDS)}."
+            )
+
+        tasks = self._storage.load()
+        filtered = [
+            task
+            for task in tasks
+            if (validated_status is None or task.status == validated_status)
+            and (validated_priority is None or task.priority == validated_priority)
+            and (validated_due_date is None or task.due_date == validated_due_date)
+        ]
+
+        return sorted(
+            filtered,
+            key=lambda task: _task_sort_key(task, sort_by),
+        )
+
+
+def _task_sort_key(task: Task, sort_by: str) -> tuple[object, str]:
+    """Construye la clave de ordenación con desempate ascendente por ID."""
+    if sort_by == "status":
+        return (_STATUS_ORDER[task.status], task.id)
+    if sort_by == "priority":
+        return (_PRIORITY_ORDER[task.priority], task.id)
+    return (task.due_date, task.id)
