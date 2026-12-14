@@ -277,5 +277,241 @@ class TestCliPaso2(unittest.TestCase):
                     self.assertEqual(store.read_bytes(), raw)
 
 
+class TestCliPaso3(unittest.TestCase):
+    """Comprueba list, filtros combinables, ordenación y manejo de errores."""
+
+    def _write_store(self, path: Path, tasks: list[dict[str, str]]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps({"tasks": tasks}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    def test_list_without_store_exits_zero_and_does_not_create_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            custom = Path("datos") / "inexistente.json"
+            res = run_cli("--data-file", str(custom), "list", cwd=tmp)
+            self.assertEqual(res.returncode, 0)
+            self.assertEqual(res.stderr, "")
+            self.assertIn("no hay tareas", res.stdout.lower())
+            self.assertFalse((Path(tmp) / "datos").exists())
+            self.assertFalse((Path(tmp) / "tasks.json").exists())
+
+    def test_list_displays_all_six_fields_and_supports_sorts_and_tiebreaker(self) -> None:
+        id_1 = "00000000-0000-4000-8000-000000000001"
+        id_2 = "00000000-0000-4000-8000-000000000002"
+        id_3 = "00000000-0000-4000-8000-000000000003"
+        id_4 = "00000000-0000-4000-8000-000000000004"
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "tasks.json"
+            self._write_store(
+                store,
+                [
+                    {
+                        "id": id_4,
+                        "title": "Media B",
+                        "description": "",
+                        "priority": "medium",
+                        "due_date": "2026-12-20",
+                        "status": "pending",
+                    },
+                    {
+                        "id": id_2,
+                        "title": "Media A",
+                        "description": "Con detalle",
+                        "priority": "medium",
+                        "due_date": "2026-12-20",
+                        "status": "pending",
+                    },
+                    {
+                        "id": id_3,
+                        "title": "Completada urgente",
+                        "description": "Ya hecha",
+                        "priority": "high",
+                        "due_date": "2026-12-10",
+                        "status": "completed",
+                    },
+                    {
+                        "id": id_1,
+                        "title": "Baja futura",
+                        "description": "",
+                        "priority": "low",
+                        "due_date": "2026-12-30",
+                        "status": "pending",
+                    },
+                ],
+            )
+
+            default_res = run_cli("list", cwd=tmp)
+            self.assertEqual(default_res.returncode, 0)
+            self.assertEqual(default_res.stderr, "")
+            blocks = [b for b in default_res.stdout.strip().split("\n\n") if b.strip()]
+            self.assertEqual(len(blocks), 4)
+            # Verifica orden por defecto (due-date) y desempate por id ascendente
+            self.assertIn(id_3, blocks[0])
+            self.assertIn(id_2, blocks[1])
+            self.assertIn(id_4, blocks[2])
+            self.assertIn(id_1, blocks[3])
+            # Verifica los 6 campos incluida descripción vacía
+            for field in ("id:", "title:", "description:", "priority:", "due_date:", "status:"):
+                self.assertIn(field, blocks[3])
+
+            sort_priority = run_cli("list", "--sort", "priority", cwd=tmp)
+            self.assertEqual(sort_priority.returncode, 0)
+            p_blocks = sort_priority.stdout.strip().split("\n\n")
+            self.assertIn(id_3, p_blocks[0])
+            self.assertIn(id_2, p_blocks[1])
+            self.assertIn(id_4, p_blocks[2])
+            self.assertIn(id_1, p_blocks[3])
+
+            sort_status = run_cli("list", "--sort", "status", cwd=tmp)
+            self.assertEqual(sort_status.returncode, 0)
+            s_blocks = sort_status.stdout.strip().split("\n\n")
+            self.assertIn(id_1, s_blocks[0])
+            self.assertIn(id_2, s_blocks[1])
+            self.assertIn(id_4, s_blocks[2])
+            self.assertIn(id_3, s_blocks[3])
+
+            sort_due = run_cli("list", "--sort", "due-date", cwd=tmp)
+            self.assertEqual(sort_due.returncode, 0)
+            self.assertEqual(sort_due.stdout, default_res.stdout)
+
+    def test_list_filters_individual_combined_and_empty_match(self) -> None:
+        id_1 = "00000000-0000-4000-8000-000000000001"
+        id_2 = "00000000-0000-4000-8000-000000000002"
+        id_3 = "00000000-0000-4000-8000-000000000003"
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "tasks.json"
+            self._write_store(
+                store,
+                [
+                    {
+                        "id": id_1,
+                        "title": "Pendiente baja",
+                        "description": "",
+                        "priority": "low",
+                        "due_date": "2026-12-18",
+                        "status": "pending",
+                    },
+                    {
+                        "id": id_2,
+                        "title": "Pendiente alta",
+                        "description": "",
+                        "priority": "high",
+                        "due_date": "2026-12-20",
+                        "status": "pending",
+                    },
+                    {
+                        "id": id_3,
+                        "title": "Completada media",
+                        "description": "",
+                        "priority": "medium",
+                        "due_date": "2026-12-20",
+                        "status": "completed",
+                    },
+                ],
+            )
+
+            # Ejemplo de aceptación R04: pending ordenadas por priority
+            r04 = run_cli("list", "--status", "pending", "--sort", "priority", cwd=tmp)
+            self.assertEqual(r04.returncode, 0)
+            r04_blocks = r04.stdout.strip().split("\n\n")
+            self.assertEqual(len(r04_blocks), 2)
+            self.assertIn(id_2, r04_blocks[0])
+            self.assertIn(id_1, r04_blocks[1])
+
+            only_priority = run_cli("list", "--priority", "medium", cwd=tmp)
+            self.assertEqual(only_priority.returncode, 0)
+            self.assertIn(id_3, only_priority.stdout)
+            self.assertNotIn(id_1, only_priority.stdout)
+
+            only_date = run_cli("list", "--due-date", "2026-12-20", cwd=tmp)
+            self.assertEqual(only_date.returncode, 0)
+            self.assertIn(id_2, only_date.stdout)
+            self.assertIn(id_3, only_date.stdout)
+            self.assertNotIn(id_1, only_date.stdout)
+
+            combined = run_cli(
+                "list",
+                "--status",
+                "pending",
+                "--priority",
+                "high",
+                "--due-date",
+                "2026-12-20",
+                cwd=tmp,
+            )
+            self.assertEqual(combined.returncode, 0)
+            self.assertEqual(len(combined.stdout.strip().split("\n\n")), 1)
+            self.assertIn(id_2, combined.stdout)
+
+            empty = run_cli(
+                "list",
+                "--status",
+                "completed",
+                "--priority",
+                "high",
+                cwd=tmp,
+            )
+            self.assertEqual(empty.returncode, 0)
+            self.assertEqual(empty.stderr, "")
+            self.assertIn("no hay tareas", empty.stdout.lower())
+
+    def test_list_rejects_invalid_filters_and_sort(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_cases = [
+                (("list", "--status", "archived"), "--status"),
+                (("list", "--priority", "urgent"), "--priority"),
+                (("list", "--due-date", "2026-02-30"), "due_date"),
+                (("list", "--due-date", "20261220"), "due_date"),
+                (("list", "--sort", "title"), "--sort"),
+            ]
+            for args, expected_stderr in bad_cases:
+                with self.subTest(args=args):
+                    res = run_cli(*args, cwd=tmp)
+                    self.assertNotEqual(res.returncode, 0)
+                    self.assertEqual(res.stdout, "")
+                    self.assertIn(expected_stderr, res.stderr)
+            self.assertFalse((Path(tmp) / "tasks.json").exists())
+
+    def test_add_complete_and_list_end_to_end_and_corrupted_list(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            res_add = run_cli(
+                "add",
+                "--title",
+                "Entregar HPI",
+                "--priority",
+                "high",
+                "--due-date",
+                "2026-12-20",
+                cwd=tmp,
+            )
+            self.assertEqual(res_add.returncode, 0)
+            task_id = res_add.stdout.strip()
+
+            listed_pending = run_cli("list", "--status", "pending", cwd=tmp)
+            self.assertEqual(listed_pending.returncode, 0)
+            self.assertIn(task_id, listed_pending.stdout)
+            self.assertIn("Entregar HPI", listed_pending.stdout)
+            self.assertIn("status: pending", listed_pending.stdout)
+
+            res_complete = run_cli("complete", task_id, cwd=tmp)
+            self.assertEqual(res_complete.returncode, 0)
+
+            listed_completed = run_cli("list", "--status", "completed", cwd=tmp)
+            self.assertEqual(listed_completed.returncode, 0)
+            self.assertIn(task_id, listed_completed.stdout)
+            self.assertIn("status: completed", listed_completed.stdout)
+
+            store = Path(tmp) / "tasks.json"
+            corrupted = b"{corrupto"
+            store.write_bytes(corrupted)
+            bad_list = run_cli("list", cwd=tmp)
+            self.assertNotEqual(bad_list.returncode, 0)
+            self.assertEqual(bad_list.stdout, "")
+            self.assertIn("tasks.json", bad_list.stderr)
+            self.assertEqual(store.read_bytes(), corrupted)
+
+
 if __name__ == "__main__":
     unittest.main()
