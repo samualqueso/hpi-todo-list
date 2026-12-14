@@ -20,6 +20,7 @@ python -m todo add --title "Entregar HPI" --priority high --due-date 2026-12-20
 python -m todo edit ID --priority medium
 python -m todo complete ID
 python -m todo list --status pending --priority medium --due-date 2026-12-20 --sort priority
+python -m todo list --search "HPI" --status pending
 python -m todo --data-file datos/tareas.json export copia.json
 python -m todo --data-file datos/tareas-nuevas.json import copia.json
 ```

@@ -187,6 +187,8 @@ class TestTaskService(unittest.TestCase):
         with self.assertRaises(TaskValidationError):
             service.list_tasks(due_date="2026-02-30")
         with self.assertRaises(TaskValidationError):
+            service.list_tasks(search="   ")
+        with self.assertRaises(TaskValidationError):
             service.list_tasks(sort_by="title")
 
     def test_export_and_import_preserve_existing_and_reject_duplicate_ids(self) -> None:
@@ -233,6 +235,44 @@ class TestTaskService(unittest.TestCase):
         self.assertIn(existing.id, str(ctx.exception))
         self.assertEqual(repo.save_calls, saves_before)
         self.assertEqual(repo.tasks, [existing, imported_new])
+
+    def test_list_tasks_search_matches_title_and_description_case_insensitive(
+        self,
+    ) -> None:
+        t1 = Task(
+            id="00000000-0000-4000-8000-000000000021",
+            title="Entregar HPI",
+            description="Memoria final",
+            priority="high",
+            due_date=date(2026, 12, 20),
+            status="pending",
+        )
+        t2 = Task(
+            id="00000000-0000-4000-8000-000000000022",
+            title="Preparar slides",
+            description="Demo de HPI en 7 minutos",
+            priority="medium",
+            due_date=date(2026, 12, 21),
+            status="completed",
+        )
+        t3 = Task(
+            id="00000000-0000-4000-8000-000000000023",
+            title="Otra asignatura",
+            description="Sin relación",
+            priority="low",
+            due_date=date(2026, 12, 19),
+            status="pending",
+        )
+        service = TaskService(InMemoryStorage([t1, t2, t3]))
+
+        self.assertEqual(
+            [t.id for t in service.list_tasks(search="hpi")],
+            [t1.id, t2.id],
+        )
+        self.assertEqual(
+            [t.id for t in service.list_tasks(search="  DEMO ", status="completed")],
+            [t2.id],
+        )
 
 
 if __name__ == "__main__":
